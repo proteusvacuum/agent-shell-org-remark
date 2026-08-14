@@ -14,6 +14,12 @@ This package is new and currently targets ordinary file-visiting source
 buffers.  Magit revisions and other historical-buffer integrations are not yet
 supported.
 
+#+begin_quote
+This project contains agent-generated code and should be treated accordingly.
+It is experimental: review the implementation, prompts, permissions, and data
+handling for your environment before relying on it.
+#+end_quote
+
 * Installation
 
 Install =org-remark= and =agent-shell= first, then put this repository on
