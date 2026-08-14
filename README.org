@@ -1,0 +1,206 @@
+#+title: agent-shell-org-remark
+
+Attach a resumable [[https://github.com/xenodium/agent-shell][agent-shell]] conversation to an
+[[https://github.com/nobiot/org-remark][org-remark]] highlight.
+
+Each highlight gets its own ACP session.  The Org notes file keeps only the
+agent-shell configuration identifier and opaque session ID; authentication,
+models, permissions, tools, transcripts, and provider behavior remain owned by
+agent-shell.
+
+* Status
+
+This package is new and currently targets ordinary file-visiting source
+buffers.  Magit revisions and other historical-buffer integrations are not yet
+supported.
+
+* Installation
+
+Install =org-remark= and =agent-shell= first, then put this repository on
+=load-path=:
+
+#+begin_src emacs-lisp
+(use-package agent-shell-org-remark
+  :load-path "/path/to/agent-shell-org-remark"
+  :config
+  (agent-shell-org-remark-global-mode 1))
+#+end_src
+
+The minimum supported versions are Emacs 29.1, org-remark 1.3.0, and
+agent-shell 0.73.1.
+
+For Claude, install the ACP adapter and log in with Claude Code:
+
+#+begin_src shell
+npm install -g --prefix ~/.local @agentclientprotocol/claude-agent-acp
+claude auth login
+#+end_src
+
+Ensure =~/.local/bin= is in Emacs' =exec-path=.  Authentication, credentials,
+models, and tools are handled by agent-shell rather than this package.
+
+* Configuration
+
+** Agent-shell
+
+Choose a default agent to make =C-c C-a RET= a one-shot operation with no
+agent picker:
+
+#+begin_src emacs-lisp
+(setq agent-shell-preferred-agent-config 'claude-code)
+#+end_src
+
+Use ='codex= or another registered agent-shell identifier to change the
+default.  Use nil to prompt every time, or ='(preselect . claude-code)= to keep
+the picker while defaulting it to Claude.
+
+Control how much conversation history is rendered when reopening a session:
+
+#+begin_src emacs-lisp
+(setq agent-shell-session-restore-verbosity 'full)
+#+end_src
+
+The choices are =minimal= (title only), =last=, =first-last=, and =full=.
+Agent-shell falls back to =minimal= when an ACP agent cannot load session
+history.
+
+Open agent-shell conversations in a right-side window using agent-shell's
+public display action:
+
+#+begin_src emacs-lisp
+(setq agent-shell-display-action
+      '((display-buffer-in-side-window)
+        (side . right)
+        (slot . 0)
+        (window-width . 0.4)))
+#+end_src
+
+The integration uses this option for both newly created and already-live
+annotation conversations.  Adjust =side= and =window-width= using normal Emacs
+=display-buffer= action parameters.
+
+Claude subscription/login authentication is agent-shell's default.  It can be
+made explicit after loading its Anthropic integration:
+
+#+begin_src emacs-lisp
+(with-eval-after-load 'agent-shell-anthropic
+  (setq agent-shell-anthropic-authentication
+        (agent-shell-anthropic-make-authentication :login t)))
+#+end_src
+
+To start new sessions in a review-oriented mode, set the mode advertised by
+the chosen agent.  For agents that expose =plan=:
+
+#+begin_src emacs-lisp
+(with-eval-after-load 'agent-shell-anthropic
+  (setq agent-shell-anthropic-default-session-mode-id "plan"))
+
+(with-eval-after-load 'agent-shell-openai
+  (setq agent-shell-openai-default-session-mode-id "plan"))
+#+end_src
+
+Use =C-c C-a m= to select another advertised mode for the active thread.
+
+** Integration options
+
+The commonly useful package settings are:
+
+#+begin_src emacs-lisp
+(setq agent-shell-org-remark-notes-file ".agent-shell/org-remark.org"
+      agent-shell-org-remark-context-lines 12
+      agent-shell-org-remark-digest-heading "Digest"
+      agent-shell-org-remark-auto-save-notes t
+      agent-shell-org-remark-key-prefix (kbd "C-c C-a"))
+#+end_src
+
+The initial context and digest instructions can be changed with
+=agent-shell-org-remark-seed-template= and
+=agent-shell-org-remark-digest-prompt=.  The seed template receives, in order,
+the relative filename, start line, end line, selected text, and surrounding
+context.
+
+The agent pen is a normal org-remark range highlighter, so an active region is
+preserved exactly.  The package does not add or override faces, margins,
+fringes, icons, or tooltips.  Agent remarks therefore use org-remark's default
+=org-remark-highlighter= appearance unless you customize org-remark yourself.
+
+* Notes storage
+
+The default notes database is:
+
+#+begin_example
+<repository>/.agent-shell/org-remark.org
+#+end_example
+
+All source files below the same version-control root share that file.  The
+package does not edit =.gitignore=.  Agent-shell normally uses =.agent-shell/=
+for ignored project state, but verify your repository if annotations must stay
+private:
+
+#+begin_example
+.agent-shell/
+#+end_example
+
+To commit the annotations instead, place the database at the repository root:
+
+#+begin_src emacs-lisp
+(setq agent-shell-org-remark-notes-file "org-remarks.org")
+#+end_src
+
+An absolute filename is also accepted.  Set the option to nil to retain
+=org-remark-notes-file-name= exactly as configured by org-remark:
+
+#+begin_src emacs-lisp
+(setq agent-shell-org-remark-notes-file nil)
+#+end_src
+
+The setting is safe as a directory-local variable, so repositories may choose
+whether their annotations are tracked:
+
+#+begin_src emacs-lisp
+((nil . ((agent-shell-org-remark-notes-file . "org-remarks.org"))))
+#+end_src
+
+* Usage
+
+Select a region and press =C-c C-a RET=.  If point is already on an org-remark
+anchor, the command opens its thread; otherwise it marks the selected region
+(or the word at point) and creates the thread with the configured default
+agent.
+
+| Key         | Command                                        |
+|-------------+------------------------------------------------|
+| =C-c C-a RET= | Mark if needed, then open/create the thread  |
+| =C-c C-a o= | Open, create, or resume its agent-shell session |
+| =C-c C-a m= | Select a session mode through agent-shell       |
+| =C-c C-a d= | Generate or replace its digest                  |
+| =C-c C-a D= | Refresh all bound digests sequentially          |
+| =C-c C-a n= | Next org-remark highlight                       |
+| =C-c C-a p= | Previous org-remark highlight                   |
+| =C-c C-a ?= | Show configuration diagnostics                 |
+
+=RET= also opens a bound thread when point is on its anchor.  Bound anchors use
+org-remark's normal range and icon display without package-specific visual
+decoration.
+
+New sessions receive the selected source text, its repository-relative path,
+line range, and nearby context exactly once.  Resuming a session does not send
+the seed again.  The package rejects a resume if the ACP agent returns a
+different session ID.
+
+Digests are ordinary turns in the associated conversation and are written to a
+generated =Digest= child heading.  Existing user notes and the last successful
+digest survive errors or interrupted turns.  The generated maintenance prompt
+defines the thread as the prior messages in the current agent session and asks
+the agent to ignore previous digest requests, preventing recursive summaries.
+
+* Development
+
+Run the isolated test suite with:
+
+#+begin_src shell
+make test
+#+end_src
+
+The tests use small agent-shell and org-remark fakes and do not contact an
+agent.  Use =M-x agent-shell-org-remark-doctor= for live configuration details.
