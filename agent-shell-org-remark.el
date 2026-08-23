@@ -37,10 +37,12 @@
   "Org file used for repository annotations.
 
 A relative name is resolved from the version-control or project root.  An
-absolute name is used as-is.  Nil leaves `org-remark-notes-file-name'
-unchanged."
+absolute name is used as-is.  A function is called with no arguments and
+must return an absolute file name, or nil to disable annotations for the
+current buffer.  Nil leaves `org-remark-notes-file-name' unchanged."
   :type '(choice (const :tag "Use org-remark configuration" nil)
-                 (file :tag "Repository-relative or absolute file"))
+                 (file :tag "Repository-relative or absolute file")
+                 (function :tag "Function returning an absolute file"))
   :safe (lambda (value) (or (null value) (stringp value)))
   :group 'agent-shell-org-remark)
 
@@ -124,33 +126,50 @@ surrounding context, in that order."
 (defvar-local agent-shell-org-remark--initialization-error nil)
 (defvar-local agent-shell-org-remark--ready-callbacks nil)
 
+(defun agent-shell-org-remark--project-root (&optional directory)
+  "Return the VC or project root for DIRECTORY, or nil when outside both."
+  (let ((default-directory
+         (file-name-as-directory
+          (expand-file-name
+           (or directory
+               (and buffer-file-name (file-name-directory buffer-file-name))
+               default-directory)))))
+    (when-let ((root (or (ignore-errors (vc-root-dir))
+                         (when-let ((project (ignore-errors
+                                               (project-current nil default-directory))))
+                           (project-root project)))))
+      (file-name-as-directory (expand-file-name root)))))
+
 (defun agent-shell-org-remark-root (&optional directory)
   "Return the repository or project root for DIRECTORY.
 
 Fall back to DIRECTORY, `default-directory', or the directory containing the
 current buffer's file."
-  (let* ((default-directory
-          (file-name-as-directory
-           (expand-file-name
-            (or directory
-                (and buffer-file-name (file-name-directory buffer-file-name))
-                default-directory))))
-         (vc-root (ignore-errors (vc-root-dir)))
-         (project (ignore-errors (project-current nil default-directory)))
-         (root (or vc-root
-                   (and project (project-root project))
-                   default-directory)))
-    (file-name-as-directory (expand-file-name root))))
+  (or (agent-shell-org-remark--project-root directory)
+      (file-name-as-directory
+       (expand-file-name
+        (or directory
+            (and buffer-file-name (file-name-directory buffer-file-name))
+            default-directory)))))
 
 (defun agent-shell-org-remark-resolve-notes-file ()
-  "Return the absolute notes file for the current source buffer."
+  "Return the absolute notes file for the current source buffer.
+
+Return nil when `agent-shell-org-remark-notes-file' is relative and the
+buffer is outside any VC repository or project: review threads are
+repository-local, so no notes file or directory is created elsewhere."
   (when agent-shell-org-remark-notes-file
-    (let ((file (if (file-name-absolute-p agent-shell-org-remark-notes-file)
-                    agent-shell-org-remark-notes-file
-                  (expand-file-name agent-shell-org-remark-notes-file
-                                    (agent-shell-org-remark-root)))))
-      (make-directory (file-name-directory file) t)
-      file)))
+    (let ((file (cond
+                 ((functionp agent-shell-org-remark-notes-file)
+                  (funcall agent-shell-org-remark-notes-file))
+                 ((file-name-absolute-p agent-shell-org-remark-notes-file)
+                  agent-shell-org-remark-notes-file)
+                 (t
+                  (when-let ((root (agent-shell-org-remark--project-root)))
+                    (expand-file-name agent-shell-org-remark-notes-file root))))))
+      (when file
+        (make-directory (file-name-directory file) t)
+        file))))
 
 (defun agent-shell-org-remark--configured-notes-file ()
   "Resolve notes according to package or native org-remark configuration."
@@ -869,14 +888,18 @@ With no arguments, inspect all org-remark highlights in the current buffer."
       (org-remark-mode 1))))
 
 (defun agent-shell-org-remark--turn-on ()
-  "Enable `agent-shell-org-remark-mode' in suitable file buffers."
+  "Enable `agent-shell-org-remark-mode' in suitable file buffers.
+When a relative notes file is configured but the buffer is outside any
+repository or project, the mode stays off."
   (when (and buffer-file-name
-             (not (minibufferp))
-             (not (and agent-shell-org-remark-notes-file
-                       (equal (file-truename buffer-file-name)
-                              (file-truename
-                               (agent-shell-org-remark-resolve-notes-file))))))
-    (agent-shell-org-remark-mode 1)))
+             (not (minibufferp)))
+    (let ((notes (and agent-shell-org-remark-notes-file
+                      (agent-shell-org-remark-resolve-notes-file))))
+      (when (and (or (null agent-shell-org-remark-notes-file) notes)
+                 (not (and notes
+                           (equal (file-truename buffer-file-name)
+                                  (file-truename notes)))))
+        (agent-shell-org-remark-mode 1)))))
 
 ;;;###autoload
 (define-globalized-minor-mode agent-shell-org-remark-global-mode
